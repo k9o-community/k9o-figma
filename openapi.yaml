@@ -1,0 +1,201 @@
+openapi: "3.1.0"
+info:
+  title: Figma Runtime API
+  description: |
+    Reads Figma files, nodes, versions and project files, exports images and manages file comments. The operator binds the token; the platform sends each call and the extension never holds it.
+    One call carries at most 512 KiB. `files.get` reads to depth 1 unless `depth` says otherwise; read deeper parts with `files.nodes`; page versions with `page_size` and `before`.
+    Every route needs the project role PROJECT_ADMIN. Errors have the form `{ "error": { "code", "message", "context" } }`.
+  version: "1.1.0"
+  contact: { name: Kilimanjaro, url: https://kilimanjaro.dev }
+
+servers:
+  - url: "https://{orgSlug}.{apiHost}/@{projectSlug}/extensions/figma/v1"
+    description: Figma runtime API (project-scoped)
+    variables:
+      orgSlug: { default: "my-org" }
+      apiHost: { default: "api-host" }
+      projectSlug: { default: "my-project" }
+
+paths:
+
+  /files/{file_key}:
+    get:
+      operationId: files_get
+      x-k9o-method: "files.get"
+      summary: Read a file
+      description: "Reads a file to the given depth."
+      security: [{ operatorToken: [] }]
+      parameters:
+        - { name: file_key, in: path, required: true, schema: { type: string }, description: "file_key" }
+        - { name: depth, in: query, required: false, schema: { type: integer }, description: "Default 1" }
+      responses:
+        "200":
+          description: "Fields: name, lastModified, version, document"
+          content: { application/json: { schema: { type: object, additionalProperties: true } } }
+        default:
+          description: Error
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /files/{file_key}/nodes:
+    get:
+      operationId: files_nodes
+      x-k9o-method: "files.nodes"
+      summary: Read nodes
+      description: "Reads chosen nodes of a file."
+      security: [{ operatorToken: [] }]
+      parameters:
+        - { name: file_key, in: path, required: true, schema: { type: string }, description: "file_key" }
+        - { name: ids, in: query, required: true, schema: { type: string }, description: "Comma-separated node ids" }
+        - { name: depth, in: query, required: false, schema: { type: integer }, description: "Levels below each node" }
+      responses:
+        "200":
+          description: "Fields: nodes"
+          content: { application/json: { schema: { type: object, additionalProperties: true } } }
+        default:
+          description: Error
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /files/{file_key}/images:
+    get:
+      operationId: files_images
+      x-k9o-method: "files.images"
+      summary: Export images
+      description: "Exports nodes and answers an image address per node."
+      security: [{ operatorToken: [] }]
+      parameters:
+        - { name: file_key, in: path, required: true, schema: { type: string }, description: "file_key" }
+        - { name: ids, in: query, required: true, schema: { type: string }, description: "Comma-separated node ids" }
+        - { name: format, in: query, required: false, schema: { type: string }, description: "`png` (default), `jpg`, `svg`, `pdf`" }
+        - { name: scale, in: query, required: false, schema: { type: integer }, description: "1 to 4, default 1" }
+      responses:
+        "200":
+          description: "Fields: images"
+          content: { application/json: { schema: { type: object, additionalProperties: true } } }
+        default:
+          description: Error
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /files/{file_key}/comments:
+    get:
+      operationId: files_comments
+      x-k9o-method: "files.comments"
+      summary: List comments
+      description: "Lists the comments of a file."
+      security: [{ operatorToken: [] }]
+      parameters:
+        - { name: file_key, in: path, required: true, schema: { type: string }, description: "file_key" }
+      responses:
+        "200":
+          description: "Fields: comments"
+          content: { application/json: { schema: { type: object, additionalProperties: true } } }
+        default:
+          description: Error
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    post:
+      operationId: comments_create
+      x-k9o-method: "comments.create"
+      summary: Post a comment
+      description: "Posts one comment."
+      security: [{ operatorToken: [] }]
+      parameters:
+        - { name: file_key, in: path, required: true, schema: { type: string }, description: "file_key" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message: { type: string, description: "Comment text" }
+                client_meta: { type: object, description: "Figma's pin position" }
+      responses:
+        "200":
+          description: "Fields: id, message, user, created_at, resolved_at"
+          content: { application/json: { schema: { type: object, additionalProperties: true } } }
+        default:
+          description: Error
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /files/{file_key}/comments/{comment_id}:
+    delete:
+      operationId: comments_delete
+      x-k9o-method: "comments.delete"
+      summary: Delete a comment
+      description: "Deletes one comment."
+      security: [{ operatorToken: [] }]
+      parameters:
+        - { name: file_key, in: path, required: true, schema: { type: string }, description: "file_key" }
+        - { name: comment_id, in: path, required: true, schema: { type: string }, description: "comment_id" }
+      responses:
+        "200":
+          description: "Fields: deleted"
+          content: { application/json: { schema: { type: object, additionalProperties: true } } }
+        default:
+          description: Error
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /files/{file_key}/versions:
+    get:
+      operationId: versions_list
+      x-k9o-method: "versions.list"
+      summary: List versions
+      description: "Lists one page of file versions."
+      security: [{ operatorToken: [] }]
+      parameters:
+        - { name: file_key, in: path, required: true, schema: { type: string }, description: "file_key" }
+        - { name: page_size, in: query, required: false, schema: { type: integer }, description: "Versions in the page" }
+        - { name: before, in: query, required: false, schema: { type: integer }, description: "Version id to page before" }
+      responses:
+        "200":
+          description: "Fields: versions"
+          content: { application/json: { schema: { type: object, additionalProperties: true } } }
+        default:
+          description: Error
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /projects/{project_id}/files:
+    get:
+      operationId: projects_files
+      x-k9o-method: "projects.files"
+      summary: List project files
+      description: "Lists the files of a project."
+      security: [{ operatorToken: [] }]
+      parameters:
+        - { name: project_id, in: path, required: true, schema: { type: string }, description: "project_id" }
+      responses:
+        "200":
+          description: "Fields: files"
+          content: { application/json: { schema: { type: object, additionalProperties: true } } }
+        default:
+          description: Error
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+components:
+  securitySchemes:
+    operatorToken: { type: http, scheme: bearer }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum:
+                - FIGMA_VALIDATION_ERROR
+                - FIGMA_EXPORT_INVALID
+                - K9O_ACCESS_DENIED
+                - FIGMA_NOT_FOUND
+                - K9O_STATE_CONFLICT
+                - FIGMA_TOO_LARGE
+                - K9O_RATE_LIMITED
+                - FIGMA_AUTH_FAILED
+                - FIGMA_API_ERROR
+                - K9O_UPSTREAM_UNAVAILABLE
+                - FIGMA_RATE_LIMITED
+            message: { type: string }
+            context: { type: object, additionalProperties: true }
